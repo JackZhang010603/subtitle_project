@@ -1,0 +1,4 @@
+**/__pycache__/**
+test/**
+.DS_Store
+**/subtitle_project.egg-info/**
