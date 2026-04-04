@@ -12,6 +12,8 @@ dependencies = [
     "openai-whisper",
     "bs4",
     "ffmpeg-python",
+    "pillow",
+    "pytesseract",
 ]
 
 [tool.setuptools]
