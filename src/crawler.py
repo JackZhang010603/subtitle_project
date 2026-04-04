@@ -1,5 +1,7 @@
 import base64
+from email.header import decode_header
 import re
+from urllib.parse import unquote
 import requests
 import os
 from bs4 import BeautifulSoup
@@ -32,8 +34,7 @@ def submit_captcha(session, url, captcha_solution):
         session.cookies.pop("srcurl", None)
         return True
 
-def fetch_page(url):
-    session = requests.Session()
+def fetch_page(session, url):
     response = session.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
 
     soup = BeautifulSoup(response.text, "html.parser")
@@ -112,8 +113,54 @@ def solve_captcha(image_path):
 
     return digits
 
-if __name__ == "__main__":
-    response = fetch_page(url)
-    link_list = parse_download_link(response)
-    download_link(link_list)
+def get_download_filename(response, href):
+    def decode_filename(value):
+        parts = decode_header(value)
+        decoded = []
+        for chunk, encoding in parts:
+            if isinstance(chunk, bytes):
+                decoded.append(chunk.decode(encoding or "utf-8", errors="replace"))
+            else:
+                decoded.append(chunk)
+        return unquote("".join(decoded))
 
+    content_disposition = response.headers.get("Content-Disposition", "")
+    if content_disposition:
+        # RFC 5987 form, e.g. filename*=UTF-8''name.zip
+        match = re.search(r"filename\*\s*=\s*([^']*)''([^;]+)", content_disposition, re.IGNORECASE)
+        if match:
+            return unquote(match.group(2), encoding=match.group(1) or "utf-8", errors="replace")
+
+        match = re.search(r'filename\s*=\s*"([^"]+)"', content_disposition, re.IGNORECASE)
+        if match:
+            return decode_filename(match.group(1))
+
+        match = re.search(r"filename\s*=\s*([^;]+)", content_disposition, re.IGNORECASE)
+        if match:
+            return decode_filename(match.group(1).strip().strip('"'))
+
+    return os.path.basename(unquote(href.rstrip("/")))
+
+def download_link(session, link_list):
+    for item in link_list:
+        href = item["full_url"]
+        print(f"Downloading from {href}...")
+        try:
+            response = session.get(href, headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
+            if response.status_code == 200:
+                filename = get_download_filename(response, href)
+                with open(os.path.join(TMP_DIR, filename), "wb") as f:
+                    f.write(response.content)
+                print(f"Saved to {filename}")
+                return True
+            else:
+                print(f"Failed to download {href}, status code: {response.status_code}")
+                return False
+        except Exception as e:
+            print(f"Error downloading {href}: {e}")
+
+if __name__ == "__main__":
+    session = requests.Session()
+    response = fetch_page(session, url)
+    link_list = parse_download_link(response)
+    download_link(session, link_list)
