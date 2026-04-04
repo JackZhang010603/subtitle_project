@@ -1,3 +1,17 @@
+'''
+用于下载字幕库的字幕文件，支持验证码识别和下载链接解析。
+使用方法：
+1. 修改 `url` 变量为目标字幕页面的 URL。这应该是找到字幕后的网页
+2. 运行脚本，验证码图片会被保存到 `tmp/captcha.bmp`，并尝试识别验证码。
+3. 成功识别后会自动提交验证码并获取下载链接，最后下载字幕文件到 `tmp/` 目录。
+
+Example usage:
+    python src/zimuku_downloader.py
+    url = "https://zimuku.org/dld/228268.html"  # 替换为实际的字幕页面 URL
+    这个将会下载：片名为[KRSUB][假面骑士Zeztz][28][WEBDL][AMZN][1080P][官方中文]
+    最终保存为 tmp/KRSUB_假面骑士Zeztz_28_WEBDL_AMZN_1080P_官方中文.srt
+'''
+
 import base64
 from email.header import decode_header
 import re
@@ -159,8 +173,11 @@ def download_link(session, link_list):
         except Exception as e:
             print(f"Error downloading {href}: {e}")
 
-if __name__ == "__main__":
+def download_wrapper(url):
     session = requests.Session()
     response = fetch_page(session, url)
     link_list = parse_download_link(response)
     download_link(session, link_list)
+
+if __name__ == "__main__":
+    download_wrapper(url)
