@@ -5,6 +5,8 @@ import os
 from bs4 import BeautifulSoup
 import pytesseract
 from PIL import Image, ImageOps
+from util import string_to_hex
+from util import print_html
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_DIR = os.path.dirname(BASE_DIR)
@@ -14,11 +16,31 @@ os.makedirs(TMP_DIR, exist_ok=True)
 output_path = os.path.join(TMP_DIR, "captcha")
 url = "https://zimuku.org/dld/228268.html"
 
-# Check if there is captcha image and saved locally
-def check_captcha(url, print_path):
-    resp = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
+def submit_captcha(session, url, captcha_solution):
+    # same cookie logic as the page JS
+    session.cookies.set("srcurl", string_to_hex(url), path="/")
 
-    soup = BeautifulSoup(resp.text, "html.parser")
+    # same submit logic as YunsuoAutoJump()
+    verify_url = f"{url}?security_verify_img={string_to_hex(captcha_solution)}"
+
+    resp = session.get(verify_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
+    print_html(resp)
+
+def fetch_page(url):
+    session = requests.Session()
+    response = session.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
+
+    soup = BeautifulSoup(response.text, "html.parser")
+    if check_captcha(soup, output_path):
+        print("Captcha image saved. Solving captcha...")
+        captcha_solution = solve_captcha(f"{output_path}.bmp")
+        print(f"Captcha solution: {captcha_solution}")
+        submit_captcha(session, url, captcha_solution)
+
+    return
+
+# Check if there is captcha image and saved locally
+def check_captcha(soup, print_path):
     img = soup.find("img", {"class": "verifyimg"})
 
     if not img:
@@ -44,22 +66,23 @@ def solve_captcha(image_path):
     img = img.point(lambda p: 255 if p > 160 else 0)
 
     # OCR: one line, digits only
-    config = r"--psm 7 -c tessedit_char_whitelist=0123456789"
+    config = (
+        "--oem 3 "
+        "--psm 8 "
+        "-c tessedit_char_whitelist=0123456789 "
+        "-c load_system_dawg=0 "
+        "-c load_freq_dawg=0"
+    )
+    
     text = pytesseract.image_to_string(img, config=config)
 
     digits = "".join(re.findall(r"\d", text))
     
     if len(digits) != 5:
         print(f"Warning: Captcha code length is not 5, got '{digits}'")
-    else:
-        return digits
+        return None
+
+    return digits
 
 if __name__ == "__main__":
-    # if check_captcha(url, output_path):
-    #     print("Captcha image saved as captcha.png")
-    # else:
-    #     print("No captcha image found.")
-    captcha_code = solve_captcha(f"{output_path}.bmp")
-    print(f"Captcha code: {captcha_code}")
-    
-
+    fetch_page(url)
