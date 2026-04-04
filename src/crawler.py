@@ -5,8 +5,7 @@ import os
 from bs4 import BeautifulSoup
 import pytesseract
 from PIL import Image, ImageOps
-from util import string_to_hex
-from util import print_html
+from util import print_captcha_error, string_to_hex
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_DIR = os.path.dirname(BASE_DIR)
@@ -24,7 +23,14 @@ def submit_captcha(session, url, captcha_solution):
     verify_url = f"{url}?security_verify_img={string_to_hex(captcha_solution)}"
 
     resp = session.get(verify_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
-    print_html(resp)
+    text = resp.text
+    if "网站访问认证页面" in text or "verifyimg" in text or "security_verify_img" in text:
+        print_captcha_error(resp)
+        return False
+
+    if "cookie_custom.removeItem('srcurl')" in text and "YunSuoAutoJump" in text:
+        session.cookies.pop("srcurl", None)
+        return True
 
 def fetch_page(url):
     session = requests.Session()
@@ -35,9 +41,31 @@ def fetch_page(url):
         print("Captcha image saved. Solving captcha...")
         captcha_solution = solve_captcha(f"{output_path}.bmp")
         print(f"Captcha solution: {captcha_solution}")
-        submit_captcha(session, url, captcha_solution)
+        if not submit_captcha(session, url, captcha_solution):
+            raise Exception("Captcha submission failed.")
+        response = session.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
 
-    return
+    return response
+
+def parse_download_link(response):
+    from urllib.parse import urljoin
+    soup = BeautifulSoup(response.text, "html.parser")
+    results = []
+    for a in soup.select("div.down a[href]"):
+        href = a["href"].strip()
+        text = a.get_text(" ", strip=True)
+
+        if href.startswith("/download/"):
+            full_url = urljoin(url, href)
+            results.append({
+                "text": text,
+                "href": href,
+                "full_url": full_url,
+            })
+
+    for item in results:
+        print(item["text"], "->", item["full_url"])
+    return results
 
 # Check if there is captcha image and saved locally
 def check_captcha(soup, print_path):
@@ -85,4 +113,7 @@ def solve_captcha(image_path):
     return digits
 
 if __name__ == "__main__":
-    fetch_page(url)
+    response = fetch_page(url)
+    link_list = parse_download_link(response)
+    download_link(link_list)
+
